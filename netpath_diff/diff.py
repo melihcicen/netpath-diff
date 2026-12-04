@@ -1,0 +1,61 @@
+"""Semantic drift calculator between two host network snapshots."""
+
+
+def _default_routes(snapshot: dict) -> list[tuple[str, str]]:
+    out = []
+    for r in snapshot.get("routes", []):
+        if r.get("destination") in ("default", "0.0.0.0/0", "::/0"):
+            out.append((r.get("interface", ""), r.get("gateway", "")))
+    return sorted(set(out))
+
+
+def _dns_map(snapshot: dict) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for entry in snapshot.get("dns", []):
+        key = entry.get("domain") or "__global__"
+        out[key] = sorted(set(entry.get("nameservers", [])))
+    return out
+
+
+def diff_snapshots(baseline: dict, current: dict) -> dict:
+    base_defs = _default_routes(baseline)
+    curr_defs = _default_routes(current)
+
+    base_mtus = baseline.get("mtus", {})
+    curr_mtus = current.get("mtus", {})
+    mtu_changes = {}
+    for iface in sorted(set(base_mtus) | set(curr_mtus)):
+        if base_mtus.get(iface) != curr_mtus.get(iface):
+            mtu_changes[iface] = {"before": base_mtus.get(iface), "after": curr_mtus.get(iface)}
+
+    base_dns = _dns_map(baseline)
+    curr_dns = _dns_map(current)
+    dns_changes = {}
+    for dom in sorted(set(base_dns) | set(curr_dns)):
+        if base_dns.get(dom) != curr_dns.get(dom):
+            dns_changes[dom] = {"before": base_dns.get(dom, []), "after": curr_dns.get(dom, [])}
+
+    base_route_set = {(r.get("destination"), r.get("gateway"), r.get("interface")) for r in baseline.get("routes", [])}
+    curr_route_set = {(r.get("destination"), r.get("gateway"), r.get("interface")) for r in current.get("routes", [])}
+
+    added_routes = [
+        {"destination": d, "gateway": g, "interface": i}
+        for d, g, i in sorted(curr_route_set - base_route_set)
+    ]
+    removed_routes = [
+        {"destination": d, "gateway": g, "interface": i}
+        for d, g, i in sorted(base_route_set - curr_route_set)
+    ]
+
+    default_changed = base_defs != curr_defs
+    has_drift = bool(default_changed or mtu_changes or dns_changes or added_routes or removed_routes)
+    return {
+        "has_drift": has_drift,
+        "default_gateway_changed": default_changed,
+        "default_routes_before": base_defs,
+        "default_routes_after": curr_defs,
+        "mtu_changes": mtu_changes,
+        "dns_changes": dns_changes,
+        "added_routes": added_routes,
+        "removed_routes": removed_routes,
+    }
