@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 def run_cmd(cmd: list[str], timeout: int = 5) -> tuple[int, str]:
@@ -62,6 +63,25 @@ def parse_macos_scutil_dns(raw: str) -> list[dict]:
     if cur:
         resolvers.append(cur)
     return [r for r in resolvers if r["nameservers"] or r["domain"]]
+
+
+def parse_linux_resolv_conf(raw: str) -> list[dict]:
+    nameservers: list[str] = []
+    search_domains: list[str] = []
+    for line in raw.splitlines():
+        s = line.split("#", 1)[0].strip()
+        if not s:
+            continue
+        parts = s.split()
+        if parts[0] == "nameserver" and len(parts) >= 2 and parts[1] not in nameservers:
+            nameservers.append(parts[1])
+        elif parts[0] in ("search", "domain") and len(parts) >= 2:
+            for d in parts[1:]:
+                if d not in search_domains:
+                    search_domains.append(d)
+    if not nameservers and not search_domains:
+        return []
+    return [{"id": 1, "domain": search_domains[0] if search_domains else None, "nameservers": nameservers}]
 
 
 def parse_ifconfig_mtu(raw: str) -> dict[str, int]:
@@ -122,6 +142,9 @@ def capture_snapshot() -> dict:
                     m = re.match(r"^\d+:\s+([^:@]+).*?\bmtu\s+(\d+)", line)
                     if m:
                         mtus[m.group(1)] = int(m.group(2))
+        resolv_path = Path("/etc/resolv.conf")
+        if resolv_path.exists():
+            dns = parse_linux_resolv_conf(resolv_path.read_text(encoding="utf-8", errors="ignore"))
 
     return {
         "captured_at": datetime.now(timezone.utc).isoformat(),
