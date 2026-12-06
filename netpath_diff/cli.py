@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from .collectors import capture_snapshot
 from .diff import diff_snapshots
+from .probe import probe_endpoint
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -20,6 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     p_diff.add_argument("current", help="Path to current snapshot JSON")
     p_diff.add_argument("--json", action="store_true", help="Print structured diff JSON")
 
+    p_probe = sub.add_parser("probe", help="Measure TCP/TLS reachability for host:port targets")
+    p_probe.add_argument("targets", nargs="+", help="Endpoints formatted as host:port")
+    p_probe.add_argument("--tls", action="store_true", help="Perform TLS handshake timing")
+    p_probe.add_argument("--timeout", type=float, default=3.0, help="Per-endpoint timeout in seconds")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -30,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(rendered)
         return 0
+
+    if args.cmd == "probe":
+        results = [probe_endpoint(t, timeout=args.timeout, check_tls=args.tls) for t in args.targets]
+        print(json.dumps(results, indent=2))
+        return 0 if all(r["ok"] for r in results) else 1
 
     base = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
     curr = json.loads(Path(args.current).read_text(encoding="utf-8"))
