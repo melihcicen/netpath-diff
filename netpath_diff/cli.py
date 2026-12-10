@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 from .collectors import capture_snapshot
-from .diff import diff_snapshots
+from .diff import diff_snapshots, format_markdown_diff
 from .probe import probe_endpoint
 
 
@@ -20,6 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     p_diff.add_argument("baseline", help="Path to baseline snapshot JSON")
     p_diff.add_argument("current", help="Path to current snapshot JSON")
     p_diff.add_argument("--json", action="store_true", help="Print structured diff JSON")
+    p_diff.add_argument("--markdown", action="store_true", help="Print Markdown summary")
 
     p_probe = sub.add_parser("probe", help="Measure TCP/TLS reachability for host:port targets")
     p_probe.add_argument("targets", nargs="+", help="Endpoints formatted as host:port")
@@ -48,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.json:
         print(json.dumps(report, indent=2))
+    elif args.markdown:
+        print(format_markdown_diff(report))
     else:
         if not report["has_drift"]:
             print("No routing, MTU, or DNS drift detected.")
@@ -56,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"! Default route shifted: {report['default_routes_before']} -> {report['default_routes_after']}")
             for iface, chg in report["mtu_changes"].items():
                 print(f"! MTU changed on {iface}: {chg['before']} -> {chg['after']}")
+            for warn in report["mtu_warnings"]:
+                print(f"! {warn}")
             for dom, chg in report["dns_changes"].items():
                 print(f"! DNS changed ({dom}): {chg['before']} -> {chg['after']}")
             if report["added_routes"]:

@@ -1,4 +1,4 @@
-"""Semantic drift calculator between two host network snapshots."""
+"""Semantic drift calculator and tunnel MTU anomaly checks."""
 
 
 def _default_routes(snapshot: dict) -> list[tuple[str, str]]:
@@ -15,6 +15,16 @@ def _dns_map(snapshot: dict) -> dict[str, list[str]]:
         key = entry.get("domain") or "__global__"
         out[key] = sorted(set(entry.get("nameservers", [])))
     return out
+
+
+def detect_tunnel_mtu_mismatches(mtus: dict[str, int]) -> list[str]:
+    warnings: list[str] = []
+    phys = [v for k, v in mtus.items() if k.startswith(("en", "eth", "wlan")) and v > 0]
+    base_mtu = min(phys) if phys else 1500
+    for iface, mtu in sorted(mtus.items()):
+        if iface.startswith(("utun", "wg", "tun")) and mtu >= base_mtu:
+            warnings.append(f"tunnel {iface} mtu {mtu} >= physical link mtu {base_mtu} (fragmentation risk)")
+    return warnings
 
 
 def diff_snapshots(baseline: dict, current: dict) -> dict:
@@ -47,15 +57,36 @@ def diff_snapshots(baseline: dict, current: dict) -> dict:
         for d, g, i in sorted(base_route_set - curr_route_set)
     ]
 
+    mtu_warnings = detect_tunnel_mtu_mismatches(curr_mtus)
     default_changed = base_defs != curr_defs
-    has_drift = bool(default_changed or mtu_changes or dns_changes or added_routes or removed_routes)
+    has_drift = bool(default_changed or mtu_changes or dns_changes or added_routes or removed_routes or mtu_warnings)
     return {
         "has_drift": has_drift,
         "default_gateway_changed": default_changed,
         "default_routes_before": base_defs,
         "default_routes_after": curr_defs,
         "mtu_changes": mtu_changes,
+        "mtu_warnings": mtu_warnings,
         "dns_changes": dns_changes,
         "added_routes": added_routes,
         "removed_routes": removed_routes,
     }
+
+
+def format_markdown_diff(report: dict) -> str:
+    if not report.get("has_drift"):
+        return "### Network Drift Check\n\nNo routing, MTU, or DNS drift detected.\n"
+    lines = ["### Network Drift Report", ""]
+    if report.get("default_gateway_changed"):
+        lines.append(f"- **Default route changed:** `{report['default_routes_before']}` -> `{report['default_routes_after']}`")
+    for iface, chg in report.get("mtu_changes", {}).items():
+        lines.append(f"- **MTU `{iface}`:** `{chg['before']}` -> `{chg['after']}`")
+    for warn in report.get("mtu_warnings", []):
+        lines.append(f"- **MTU Warning:** {warn}")
+    for dom, chg in report.get("dns_changes", {}).items():
+        lines.append(f"- **DNS `{dom}`:** `{chg['before']}` -> `{chg['after']}`")
+    if report.get("added_routes"):
+        lines.append(f"- **Routes added:** `{len(report['added_routes'])}`")
+    if report.get("removed_routes"):
+        lines.append(f"- **Routes removed:** `{len(report['removed_routes'])}`")
+    return "\n".join(lines) + "\n"
