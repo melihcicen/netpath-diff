@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from .collectors import capture_snapshot
 from .diff import diff_snapshots, format_markdown_diff
-from .probe import probe_endpoint
+from .probe import probe_endpoint, summarize
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     p_probe.add_argument("--tls", action="store_true", help="Perform TLS handshake timing")
     p_probe.add_argument("--timeout", type=float, default=3.0, help="Per-endpoint timeout in seconds")
 
+    p_probe.add_argument("--count", type=int, default=1, help="Probes per target; above 1 reports loss and jitter")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -39,7 +41,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "probe":
-        results = [probe_endpoint(t, timeout=args.timeout, check_tls=args.tls) for t in args.targets]
+        results = []
+        for target in args.targets:
+            runs = [probe_endpoint(target, timeout=args.timeout, check_tls=args.tls) for _ in range(max(1, args.count))]
+            results.append(runs[0] if len(runs) == 1 else summarize(runs))
         print(json.dumps(results, indent=2))
         return 0 if all(r["ok"] for r in results) else 1
 
