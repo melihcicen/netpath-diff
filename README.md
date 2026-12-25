@@ -1,8 +1,8 @@
 # netpath-diff
 
-Deterministic zero-dependency CLI for capturing and diffing host routing tables, interface MTUs, and split-DNS resolver states (`macOS` & `Linux`).
+Small CLI that saves a snapshot of the routing table, interface MTUs and split-DNS resolvers (macOS and Linux) and diffs it against a later one. No dependencies.
 
-Built to diagnose silent network regressions—VPN split-tunnel leaks, unexpected default gateway switches, and MTU blackholes—without guessing between terminal sessions.
+Meant for the "it worked an hour ago" cases: a VPN that stopped split-tunneling, a default gateway that changed, an MTU that silently drops large packets.
 
 ## Usage
 
