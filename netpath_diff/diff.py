@@ -17,6 +17,22 @@ def _dns_map(snapshot: dict) -> dict[str, list[str]]:
     return out
 
 
+MAX_LISTED_ROUTES = 10
+
+
+def route_label(route: dict) -> str:
+    gateway = route.get("gateway") or "link"
+    return f"{route.get('destination')} via {gateway} dev {route.get('interface') or '?'}"
+
+
+def route_lines(routes: list[dict], limit: int = MAX_LISTED_ROUTES) -> list[str]:
+    """Readable labels for the first `limit` routes, plus a count of the rest."""
+    lines = [route_label(r) for r in routes[:limit]]
+    if len(routes) > limit:
+        lines.append(f"and {len(routes) - limit} more")
+    return lines
+
+
 def detect_tunnel_mtu_mismatches(mtus: dict[str, int]) -> list[str]:
     warnings: list[str] = []
     phys = [v for k, v in mtus.items() if k.startswith(("en", "eth", "wlan")) and v > 0]
@@ -85,8 +101,11 @@ def format_markdown_diff(report: dict) -> str:
         lines.append(f"- **MTU Warning:** {warn}")
     for dom, chg in report.get("dns_changes", {}).items():
         lines.append(f"- **DNS `{dom}`:** `{chg['before']}` -> `{chg['after']}`")
-    if report.get("added_routes"):
-        lines.append(f"- **Routes added:** `{len(report['added_routes'])}`")
-    if report.get("removed_routes"):
-        lines.append(f"- **Routes removed:** `{len(report['removed_routes'])}`")
+    for key, title in (("added_routes", "Routes added"), ("removed_routes", "Routes removed")):
+        routes = report.get(key) or []
+        if routes:
+            lines.append(f"- **{title}:** `{len(routes)}`")
+            labels = route_lines(routes)
+            lines.extend(f"  - `{label}`" for label in labels[:MAX_LISTED_ROUTES])
+            lines.extend(f"  - {label}" for label in labels[MAX_LISTED_ROUTES:])
     return "\n".join(lines) + "\n"
