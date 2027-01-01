@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 from .collectors import capture_snapshot
-from .diff import diff_snapshots, format_markdown_diff
+from .diff import diff_snapshots, format_markdown_diff, route_lines
 from .probe import probe_endpoint, summarize
 
 
@@ -68,10 +68,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"! {warn}")
             for dom, chg in report["dns_changes"].items():
                 print(f"! DNS changed ({dom}): {chg['before']} -> {chg['after']}")
-            if report["added_routes"]:
-                print(f"+ Added routes: {len(report['added_routes'])}")
-            if report["removed_routes"]:
-                print(f"- Removed routes: {len(report['removed_routes'])}")
+            for label in route_lines(report["added_routes"]):
+                print(f"+ route {label}")
+            for label in route_lines(report["removed_routes"]):
+                print(f"- route {label}")
 
     return 1 if report["has_drift"] else 0
 
